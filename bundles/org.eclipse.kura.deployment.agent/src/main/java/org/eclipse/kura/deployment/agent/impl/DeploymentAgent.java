@@ -22,6 +22,7 @@ import java.io.FileReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
+import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URL;
@@ -521,7 +522,7 @@ public class DeploymentAgent implements DeploymentAgentService, ConfigurableComp
 
     private DeploymentPackage installDeploymentPackageInternal(String urlSpec)
             throws DeploymentException, IOException, GeneralSecurityException {
-        URL url = new URL(urlSpec);
+        URL url = UrlCredentials.parse(urlSpec);
         File dpFile = null;
         final boolean download = !"file".equals(url.getProtocol());
         if (download) {
@@ -563,14 +564,21 @@ public class DeploymentAgent implements DeploymentAgentService, ConfigurableComp
     }
 
     private File getFileFromRemote(URL url) throws GeneralSecurityException, IOException {
+        validateRemoteUrl(url);
 
         HttpURLConnection.setFollowRedirects(false);
 
         URLConnection urlConnection = UrlCredentials.withoutUserInfo(url).openConnection();
         urlConnection.setConnectTimeout(this.connTimeout);
         urlConnection.setReadTimeout(this.readTimeout);
-        UrlCredentials.basicAuthorization(url)
-                .ifPresent(authorization -> urlConnection.setRequestProperty("Authorization", authorization));
+        UrlCredentials.basicAuthorization(url).ifPresent(authorization -> {
+            if (!"https".equalsIgnoreCase(url.getProtocol())) {
+                logger.warn(
+                        "Sending credentials over unencrypted HTTP for package URL {}",
+                        UrlCredentials.redact(url.toExternalForm()));
+            }
+            urlConnection.setRequestProperty("Authorization", authorization);
+        });
 
         if (urlConnection instanceof HttpsURLConnection) {
             ((HttpsURLConnection) urlConnection).setSSLSocketFactory(this.sslManagerService.getSSLSocketFactory());
@@ -583,7 +591,7 @@ public class DeploymentAgent implements DeploymentAgentService, ConfigurableComp
                 || responseCode == HttpURLConnection.HTTP_SEE_OTHER) {
             String newLocation = urlConnection.getHeaderField("Location");
             if (StringUtils.isNotEmpty(newLocation)) {
-                return getFileFromRemote(new URL(newLocation));
+                return getFileFromRemote(UrlCredentials.parse(newLocation));
             } else {
                 throw new KuraRuntimeException(KuraErrorCode.INVALID_PARAMETER);
             }
@@ -618,6 +626,16 @@ public class DeploymentAgent implements DeploymentAgentService, ConfigurableComp
             if (!downloaded) {
                 FileUtils.deleteQuietly(dpFile);
             }
+        }
+    }
+
+    private static void validateRemoteUrl(URL url) throws MalformedURLException {
+        String protocol = url.getProtocol();
+        if (!"http".equalsIgnoreCase(protocol) && !"https".equalsIgnoreCase(protocol)) {
+            throw new MalformedURLException("Unsupported deployment package URL protocol: " + protocol);
+        }
+        if (url.getHost() == null || url.getHost().isEmpty()) {
+            throw new MalformedURLException("Deployment package URL must specify a host");
         }
     }
 
