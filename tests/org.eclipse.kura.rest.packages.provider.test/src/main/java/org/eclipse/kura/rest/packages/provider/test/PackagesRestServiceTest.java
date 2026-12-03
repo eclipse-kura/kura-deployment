@@ -424,7 +424,7 @@ public class PackagesRestServiceTest extends AbstractRequestHandlerTest {
 
     @Parameterized.Parameters
     public static Collection<Transport> transports() {
-        return Arrays.asList(new RestTransport("deploy/v2"));
+        return Arrays.asList(new RestTransport("deploy/v2").withReadinessProbePath(""));
     }
 
     @BeforeClass
@@ -451,6 +451,8 @@ public class PackagesRestServiceTest extends AbstractRequestHandlerTest {
         }
         service.setDeploymentAdmin(deploymentAdmin);
         service.setDeploymentAgentService(deploymentAgentService);
+
+        when(deploymentAdmin.listDeploymentPackages()).thenReturn(new DeploymentPackage[0]);
 
         requestBodySizeLimiter = (MultipartRequestBodySizeLimiter) ServiceUtil.trackService(
                         ContainerRequestFilter.class,
